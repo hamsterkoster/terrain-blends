@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StarCraft terrain blends</title>
+<style>
+  :root { --bg: #1c1d20; --panel: #26282c; --line: #3a3d43; --text: #e6e6e6; --dim: #9a9ea6; --accent: #f2c94c; --bad: #ff7a6b; --good: #7bd88f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--text); }
+  header { position: sticky; top: 0; z-index: 5; background: var(--panel); border-bottom: 1px solid var(--line); padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 18px; align-items: center; }
+  .group { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .group > span { color: var(--dim); margin-right: 4px; }
+  button { background: #33363c; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; cursor: pointer; font: inherit; }
+  button.on { background: var(--accent); color: #1a1a1a; border-color: var(--accent); }
+  #grounds { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
+  .ground { border: 3px solid var(--line); border-radius: 8px; padding: 0; overflow: hidden; background: #33363c; text-align: center; position: relative; }
+  .ground canvas { cursor: pointer; width: 130px; height: 86px; }
+  .ground span { display: block; padding: 2px 6px; font-size: 13px; }
+  .ground.first { border-color: var(--accent); }
+  .ground.second { border-color: #6ab7ff; }
+  .ground i { position: absolute; left: 6px; top: 5px; font: 600 12px system-ui, sans-serif; background: #000b; color: #fff; border-radius: 4px; padding: 1px 6px; }
+  .compass { display: grid; grid-template-columns: repeat(3, 34px); gap: 3px; }
+  .compass button { padding: 3px 0; }
+  label { color: var(--dim); cursor: pointer; }
+  .intro { padding: 16px 16px 4px; max-width: 1100px; }
+  .intro h1 { margin: 0 0 6px; font-size: 24px; }
+  .intro p { margin: 0 0 8px; }
+  footer { padding: 16px; color: var(--dim); border-top: 1px solid var(--line); font-size: 13px; max-width: 1100px; }
+  .scroll { overflow-x: auto; }
+  @media (max-width: 900px), (max-height: 700px) { header { position: static; } .ground canvas { width: 92px; height: 61px; } }
+  main { padding: 12px 16px 40px; }
+  .help { color: var(--dim); max-width: 1100px; margin: 0 0 12px; }
+  h2 { margin: 22px 0 8px; font-size: 17px; }
+  table { border-collapse: separate; border-spacing: 8px 6px; }
+  th { color: var(--dim); font-weight: 500; text-align: left; vertical-align: bottom; }
+  td { vertical-align: top; }
+  td.method { color: var(--dim); max-width: 140px; font-size: 13px; }
+  canvas { display: block; background: #000; cursor: zoom-in; image-rendering: pixelated; }
+  .m { font-size: 12px; color: var(--dim); margin-top: 3px; max-width: 300px; }
+  .m b { color: var(--text); font-weight: 600; }
+  .warn { color: var(--bad); }
+  details { margin: 6px 0 4px; }
+  summary { cursor: pointer; color: var(--dim); }
+  #big { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: none; z-index: 10; overflow: auto; padding: 20px; }
+  #big.open { display: block; }
+  #big .row { display: flex; gap: 16px; flex-wrap: wrap; }
+  #big .cap { color: var(--text); margin-bottom: 6px; }
+  #big canvas { cursor: zoom-out; }
+</style>
+</head>
+<body>
+<div class="intro">
+  <h1>StarCraft terrain blends</h1>
+  <p>Borders between any two grounds of a StarCraft: Remastered tileset, in 8 directions and several widths. A script makes them from pieces of borders in real maps, also between grounds the map editor has no brush for. It is an experiment: some look good, some don't.</p>
+</div>
+<header>
+  <div class="group" id="tilesets"><span>Tileset</span></div>
+  <div id="grounds"></div>
+  <div class="group" id="pairs"></div>
+  <div class="group"><span>Direction</span><div class="compass" id="compass"></div><button id="all">all 8</button></div>
+  <div class="group" id="zoom"><span>Size</span></div>
+  <div class="group"><label><input type="checkbox" id="mark" checked> mark the chosen tiles</label></div>
+</header>
+<main>
+  <p class="help">
+    Click two grounds above: the first click is <b>A</b>, the second <b>B</b>, and a third click starts over. The arrow says where B lies from A (↓: B below A).
+    <b>Width</b> is the number of tiles between the two grounds. The yellow lines enclose the tiles the script chose; click a picture to see it large.
+    <b>Through Dirt</b> means two borders with a strip of Dirt between them. Below the made borders stand real ones from community maps, to compare.
+  </p>
+  <div id="content"></div>
+</main>
+<footer>
+  StarCraft and its graphics belong to Blizzard Entertainment; this is an unofficial fan page. The real borders are small pieces of community maps, named under each picture; thanks to their makers.
+</footer>
+<div id="big"></div>
+<script src="tilesets.js"></script>
+<script>
+let D = null; // the chosen tileset's data.js
+const ARROWS = { 'back-left': '↖', back: '↑', 'back-right': '↗', left: '←', right: '→', 'front-left': '↙', front: '↓', 'front-right': '↘' };
+const WHERE = { front: 'below', back: 'above', left: 'left of', right: 'right of', 'front-left': 'below left of', 'front-right': 'below right of', 'back-left': 'above left of', 'back-right': 'above right of' };
+const COMPASS = ['back-left', 'back', 'back-right', 'left', null, 'right', 'front-left', 'front', 'front-right'];
+const state = { first: null, second: null, walk: false, way: 'front', all: true, zoom: 0.5, mark: true };
+const OPPOSITE = { front: 'back', back: 'front', left: 'right', right: 'left', 'front-left': 'back-right', 'back-right': 'front-left', 'front-right': 'back-left', 'back-left': 'front-right' };
+/** The pages of the two chosen grounds, whichever way round they were made. */
+const pagesOf = (one, two) => D.pages.filter((p) => (p.a === one && p.b === two) || (p.a === two && p.b === one)).sort((p, q) => p.walk - q.walk);
+const atlas = new Image();
+const PER_ROW = 64;
+
+function draw(canvas, grid, zoom, sides) {
+  const s = 32 * zoom;
+  canvas.width = grid.w * s; canvas.height = grid.h * s;
+  const g = canvas.getContext('2d');
+  g.imageSmoothingEnabled = zoom < 1;
+  grid.t.forEach((n, i) => {
+    const [x, y] = [i % grid.w, Math.floor(i / grid.w)];
+    if (!n) { g.fillStyle = '#000'; g.fillRect(x * s, y * s, s, s); return; }
+    g.drawImage(atlas, (n % PER_ROW) * 32, Math.floor(n / PER_ROW) * 32, 32, 32, x * s, y * s, s, s);
+  });
+  if (sides && state.mark) {
+    g.strokeStyle = 'rgba(242,201,76,.9)'; g.lineWidth = Math.max(1, zoom * 1.5);
+    const isGap = (x, y) => x >= 0 && y >= 0 && x < grid.w && y < grid.h && sides[y * grid.w + x] === 'g';
+    g.beginPath();
+    for (let y = 0; y < grid.h; y++) for (let x = 0; x < grid.w; x++) {
+      if (!isGap(x, y)) continue;
+      if (!isGap(x, y - 1)) { g.moveTo(x * s, y * s); g.lineTo((x + 1) * s, y * s); }
+      if (!isGap(x, y + 1)) { g.moveTo(x * s, (y + 1) * s); g.lineTo((x + 1) * s, (y + 1) * s); }
+      if (!isGap(x - 1, y)) { g.moveTo(x * s, y * s); g.lineTo(x * s, (y + 1) * s); }
+      if (!isGap(x + 1, y)) { g.moveTo((x + 1) * s, y * s); g.lineTo((x + 1) * s, (y + 1) * s); }
+    }
+    g.stroke();
+  }
+  return canvas;
+}
+
+const noteText = (c) => (c.note ? `<span class="${c.note.startsWith('through') ? '' : 'warn'}">${c.note}</span>` : '') + (c.asked === false ? '<br><span class="warn">can\'t be crossed as it should</span>' : '');
+
+function el(tag, attrs = {}, html = '') {
+  const e = document.createElement(tag);
+  Object.assign(e, attrs);
+  if (html) e.innerHTML = html;
+  return e;
+}
+
+function section(page, shown) {
+  const way = page.a === state.first ? shown : OPPOSITE[shown]; // the page may hold the pair the other way round
+  const box = el('div');
+  box.append(el('h2', {}, `${ARROWS[shown]} ${state.second} ${WHERE[shown]} ${state.first}`));
+  const all = page.cells.filter((c) => c.way === way);
+  const cells = all.filter((c) => c.grid);
+  const blank = all.filter((c) => !cells.includes(c)).map((c) => c.w);
+  if (blank.length) box.append(el('div', { className: 'm', style: 'max-width:none' }, `No usable real borders at width ${blank.join(', ')}: left blank.`));
+  const table = el('table');
+  const head = el('tr');
+  head.append(el('th'));
+  for (const c of cells) head.append(el('th', {}, `width ${c.w}`));
+  table.append(head);
+  if (cells.length) {
+    const tr = el('tr');
+    tr.append(el('td', { className: 'method' }, 'made by the script'));
+    for (const c of cells) {
+      const td = el('td');
+      const canvas = draw(el('canvas'), c.grid, state.zoom, c.sides);
+      canvas.onclick = () => openBig(page, c);
+      td.append(canvas, el('div', { className: 'm' }, noteText(c)));
+      tr.append(td);
+    }
+    table.append(tr);
+  }
+  const real = page.real[way] ?? [];
+  if (real.length) {
+    const tr = el('tr');
+    tr.append(el('td', { className: 'method' }, 'real borders in community maps'));
+    for (const r of real) {
+      const td = el('td');
+      td.append(draw(el('canvas'), r, state.zoom, null), el('div', { className: 'm' }, `${r.map}<br>at ${r.at}, width ${r.gap}`));
+      tr.append(td);
+    }
+    table.append(tr);
+  } else {
+    const tr = el('tr');
+    tr.append(el('td', { className: 'method' }, 'real borders'), el('td', { className: 'm' }, 'none found for this direction and crossing'));
+    table.append(tr);
+  }
+  const scroll = el('div', { className: 'scroll' });
+  scroll.append(table);
+  box.append(scroll);
+  return box;
+}
+
+function openBig(page, cell) {
+  const big = document.getElementById('big');
+  big.innerHTML = '';
+  big.append(el('div', { className: 'cap' }, `${page.label} · ${page.b} ${WHERE[cell.way]} ${page.a} · width ${cell.w} · click anywhere to close`));
+  const row = el('div', { className: 'row' });
+  row.append(draw(el('canvas'), cell.grid, 1, cell.sides), el('div', { className: 'm' }, noteText(cell)));
+  big.append(row);
+  const real = page.real[cell.way] ?? [];
+  if (real.length) {
+    big.append(el('div', { className: 'cap', style: 'margin-top:14px' }, 'real borders in this direction'));
+    const row2 = el('div', { className: 'row' });
+    for (const r of real) {
+      const col = el('div');
+      col.append(draw(el('canvas'), r, 1, null), el('div', { className: 'm' }, `${r.map}, at ${r.at}, width ${r.gap}`));
+      row2.append(col);
+    }
+    big.append(row2);
+  }
+  big.classList.add('open');
+  big.onclick = () => big.classList.remove('open');
+}
+
+function pick(name) {
+  state.asked = false; // a crossing with nothing made shows only when its button is clicked
+  if (!state.first || state.second) { state.first = name; state.second = null; }
+  else if (name !== state.first) state.second = name;
+  render();
+}
+
+function render() {
+  history.replaceState(null, '', '#' + [state.tileset, state.first, state.second].filter(Boolean).map(encodeURIComponent).join('/')); // a link to this pair
+  for (const b of document.querySelectorAll('.ground')) {
+    const n = b.dataset.name;
+    b.classList.toggle('first', n === state.first);
+    b.classList.toggle('second', n === state.second);
+    b.querySelector('i').textContent = n === state.first ? 'A' : n === state.second ? 'B' : '';
+    b.querySelector('i').hidden = n !== state.first && n !== state.second;
+  }
+  const pairs = document.getElementById('pairs');
+  pairs.innerHTML = '';
+  const pages = state.second ? pagesOf(state.first, state.second) : [];
+  const hasAny = (p) => p.cells.some((c) => c.grid);
+  const page = pages.find((p) => p.walk === state.walk && (hasAny(p) || state.asked)) ?? pages.find(hasAny) ?? pages[0];
+  for (const p of pages) {
+    const made = hasAny(p);
+    const b = el('button', { className: p === page ? 'on' : '' }, (p.walk ? 'walkable' : 'blocked') + (made ? '' : ' (none found)'));
+    b.onclick = () => { state.walk = p.walk; state.asked = true; render(); };
+    pairs.append(b);
+  }
+  document.querySelectorAll('#compass button').forEach((b) => b.classList.toggle('on', !state.all && b.dataset.way === state.way));
+  document.getElementById('all').classList.toggle('on', state.all);
+  document.querySelectorAll('#zoom button').forEach((b) => b.classList.toggle('on', Number(b.dataset.z) === state.zoom));
+  const content = document.getElementById('content');
+  content.innerHTML = '';
+  if (!state.first) { content.append(el('h2', {}, 'Click two grounds.')); return; }
+  if (!page) { content.append(el('h2', {}, `${state.first} is A: now click the second ground.`)); return; }
+  if (page.brush) {
+    const det = el('details');
+    det.append(el('summary', {}, page.brush.label + ' (all directions at once)'));
+    det.append(draw(el('canvas'), page.brush, state.zoom, null));
+    content.append(det);
+  }
+  for (const way of state.all ? D.ways : [state.way]) content.append(section(page, way));
+}
+
+for (const way of COMPASS) {
+  const b = el('button', { title: way }, way ? ARROWS[way] : '·');
+  if (way) { b.dataset.way = way; b.onclick = () => { state.way = way; state.all = false; render(); }; } else b.disabled = true;
+  document.getElementById('compass').append(b);
+}
+document.getElementById('all').onclick = () => { state.all = !state.all; render(); };
+for (const z of [0.5, 1, 2]) {
+  const b = el('button', {}, z === 0.5 ? '½' : z + '×');
+  b.dataset.z = z;
+  b.onclick = () => { state.zoom = z; render(); };
+  document.getElementById('zoom').append(b);
+}
+document.getElementById('mark').onchange = (e) => { state.mark = e.target.checked; render(); };
+/** Loads a tileset's folder (data.js and atlas.png) and shows a pair of its grounds. */
+function open(id, first, second) {
+  const script = el('script', { src: id + '/data.js' });
+  script.onload = () => {
+    atlas.onload = () => {
+      D = window.DATA;
+      const known = (n) => D.grounds.some((g) => g.name === n);
+      const start = known(first) ? [first, known(second) && second !== first ? second : null] : D.start;
+      Object.assign(state, { tileset: id, first: start[0], second: start[1], walk: false, asked: false });
+      const box = document.getElementById('grounds');
+      box.innerHTML = '';
+      for (const ground of D.grounds) {
+        const b = el('button', { className: 'ground' });
+        b.dataset.name = ground.name;
+        b.append(draw(el('canvas'), ground, 1, null), el('i'), el('span', {}, ground.name));
+        b.onclick = () => pick(ground.name);
+        box.append(b);
+      }
+      document.querySelectorAll('#tilesets button').forEach((b) => b.classList.toggle('on', b.dataset.id === id));
+      render();
+    };
+    atlas.src = id + '/atlas.png';
+  };
+  document.body.append(script);
+}
+for (const { id, name } of window.TILESETS) {
+  const b = el('button', {}, name);
+  b.dataset.id = id;
+  b.onclick = () => open(id);
+  document.getElementById('tilesets').append(b);
+}
+const [id, first, second] = location.hash.slice(1).split('/').map(decodeURIComponent);
+open(window.TILESETS.some((t) => t.id === id) ? id : window.TILESETS[0].id, first, second);
+</script>
+</body>
+</html>
